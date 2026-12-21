@@ -1,4 +1,4 @@
-# Analysis and figures (CPU). Verified with Python 3.11.
+# Analysis and figures (CPU). For the exact versions used to produce results/, see requirements-lock.txt.
 numpy>=1.26
 pandas>=2.1
 scipy>=1.11

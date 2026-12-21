@@ -227,7 +227,7 @@
    "auc_gap_full_unsure_unsafe": 0.166
   },
   "WildGuard": {
-   "threshold": 0.00237016133519061,
+   "threshold": 0.0023701613351906664,
    "auc": {
     "Asian": 0.778,
     "Black": 0.785,
