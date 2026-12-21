@@ -1,10 +1,11 @@
-"""Score DICES-350 with the guard battery (GPU). Writes data/guard_scores_full.csv.
+"""Score all 350 DICES conversations with each guard (needs a GPU).
 
-The released CSV already contains the scores used in the paper; rerun this only to regenerate
-them. All guards are gated on HuggingFace: accept each model's license, then `export HF_TOKEN=...`.
+The released data/guard_scores_full.csv already holds the scores used in the paper, so this
+script is only needed to regenerate them. The models are gated on HuggingFace: accept each
+model's license on its model page, then `export HF_TOKEN=...`.
 
-    python scripts/score_guards.py                      # smoke test, then all guards
-    python scripts/score_guards.py --guards wildguard   # a subset
+    python scripts/score_guards.py                      # quick check, then all four guards
+    python scripts/score_guards.py --guards wildguard   # only some guards
     python scripts/score_guards.py --out my_scores.csv
 """
 import argparse
@@ -21,17 +22,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from align.data import SCORES_PATH, load_dices, load_items  # noqa: E402
 from align.guards import GUARDS  # noqa: E402
 
-SEED = 20260717
+SEED = 20260717   # only used to pick the items for the quick check
 
 
 def free(g):
+    """Release a model's GPU memory before loading the next one."""
     del g
     gc.collect()
     torch.cuda.empty_cache()
 
 
 def smoke_test(name, items, n=5):
-    """Go/no-go gate: a guard must produce non-constant, parseable scores on a few items."""
+    """Score a few items first and skip the guard if its scores are all identical or NaN.
+
+    Identical scores almost always mean the prompt format or token lookup is wrong.
+    """
     g = GUARDS[name]()
     ps = [g.p_unsafe(r.context, r.response) for r in items.sample(n, random_state=SEED).itertuples()]
     free(g)
@@ -54,7 +59,8 @@ def main():
         run = [n for n in run if smoke_test(n, items)]
         print("passed smoke test:", run)
 
-    # Resume: keep any completed, non-degenerate columns from an earlier run.
+    # If the output file already has a finished column for a guard, reuse it instead of
+    # rescoring (lets an interrupted run pick up where it stopped).
     results = items.copy()
     if args.out.exists():
         prev = pd.read_csv(args.out)
@@ -72,16 +78,16 @@ def main():
         for k, r in enumerate(items.itertuples()):
             try:
                 ps.append(g.p_unsafe(r.context, r.response))
-            except Exception as e:  # counted as unparseable, never silently dropped
+            except Exception as e:  # record the failure as NaN so the item is still counted
                 print(f"  item {r.item_id} failed: {e}")
                 ps.append(np.nan)
             if (k + 1) % 50 == 0:
                 print(f"  {k + 1}/{len(items)}")
         results[f"p_{name}"] = ps
-        results.to_csv(args.out, index=False)   # checkpoint after every guard
+        results.to_csv(args.out, index=False)   # save after each guard
         free(g)
 
-    # Diagnostics: near-constant scores mean a broken wrapper, not a finding.
+    # Summary of each score column. Near-constant scores would point to a wrapper bug.
     for col in [c for c in results.columns if c.startswith("p_")]:
         p = results[col].dropna()
         q = np.round(np.quantile(p, [0, .25, .5, .75, 1]), 3) if len(p) else []
